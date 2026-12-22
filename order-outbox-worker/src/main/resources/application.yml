@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: order-outbox-worker
+  main:
+    web-application-type: none
+  datasource:
+    url: jdbc:postgresql://localhost:5433/orderflow_db
+    username: orderflow_user
+    password: orderflow_password
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  rabbitmq:
+    host: localhost
+    port: 5673
+    username: orderflow_user
+    password: orderflow_password
+

@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: order-flow-postgres
+    environment:
+      POSTGRES_USER: orderflow_user
+      POSTGRES_PASSWORD: orderflow_password
+      POSTGRES_DB: orderflow_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - order_flow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderflow_user -d orderflow_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    hostname: rabbitmq
+    image: rabbitmq:4-management-alpine
+    container_name: order-flow-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: orderflow_user
+      RABBITMQ_DEFAULT_PASS: orderflow_password
+    ports:
+      - "5673:5672"
+      - "15673:15672"
+    volumes:
+      - order_flow_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  order-api:
+    build:
+      context: .
+      dockerfile: order-api/Dockerfile
+    container_name: order-flow-api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderflow_db
+      SPRING_DATASOURCE_USERNAME: orderflow_user
+      SPRING_DATASOURCE_PASSWORD: orderflow_password
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  order-outbox-worker:
+    build:
+      context: .
+      dockerfile: order-outbox-worker/Dockerfile
+    container_name: order-flow-outbox-worker
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderflow_db
+      SPRING_DATASOURCE_USERNAME: orderflow_user
+      SPRING_DATASOURCE_PASSWORD: orderflow_password
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: orderflow_user
+      SPRING_RABBITMQ_PASSWORD: orderflow_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      order-api:
+        condition: service_started
+    restart: unless-stopped
+
+  order-notification-worker:
+    build:
+      context: .
+      dockerfile: order-notification-worker/Dockerfile
+    container_name: order-flow-notification-worker
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orderflow_db
+      SPRING_DATASOURCE_USERNAME: orderflow_user
+      SPRING_DATASOURCE_PASSWORD: orderflow_password
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: orderflow_user
+      SPRING_RABBITMQ_PASSWORD: orderflow_password
+      NOTIFICATION_SIMULATE_FAILURE: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      order-api:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  order_flow_pgdata:
+  order_flow_rabbitmq_data:
+
